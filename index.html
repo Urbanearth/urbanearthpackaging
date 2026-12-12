@@ -711,6 +711,18 @@ html {scroll-padding-top:125px}
   color: #8c9ba5;
   font-size: 0.91rem;
 }
+.ue-hero-search-input::-webkit-search-cancel-button,
+.ue-hero-search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.ue-hero-search-clear[hidden],
+.ue-hero-suggest-panel[hidden],
+.ue-suggest-header[hidden],
+.ue-suggest-empty[hidden],
+.ue-suggest-footer[hidden] {
+  display: none !important;
+}
 .ue-hero-search-clear {
   display: inline-flex;
   align-items: center;
@@ -1439,7 +1451,14 @@ boxes.forEach(function(b){b.addEventListener('click',function(e){
  g=c.dataset.g;[].forEach.call(b.querySelectorAll('.ind-chip'),function(x){x.classList.toggle('on',x===c)});run();
 })});
 q.addEventListener('input',run);
+q.addEventListener('search',run);
+q.addEventListener('change',run);
 window.__renderCatalog=run;
+window.__selectCatalogSet=select;
+window.__resetCatalog=function(){
+ if(q)q.value='';
+ select('all');
+};
 var MAP={'ecommerce-packaging':'ecommerce','food-packaging':'food','industrial-packaging':'industrial','products':'all'};
 function goto(h){
  if(!MAP.hasOwnProperty(h))return false;
@@ -1517,6 +1536,8 @@ if(location.protocol==='file:'){
   var activeIndex = -1;
   var currentResults = [];
   var currentQuery = '';
+  var searchSeq = 0;
+  var appliedToCatalog = false;
 
   function T(text) {
     return (window.T ? window.T(text) : text) || text;
@@ -1719,6 +1740,43 @@ if(location.protocol==='file:'){
     updateActiveDescendant();
   }
 
+  function clearDropdownState() {
+    searchSeq++;
+    currentQuery = '';
+    currentResults = [];
+    activeIndex = -1;
+    list.innerHTML = '';
+    if (countEl) countEl.textContent = '';
+    if (emptyQuery) emptyQuery.textContent = '';
+    if (emptyWaBtn) emptyWaBtn.href = 'https://wa.me/917387854283';
+    if (emptyState) emptyState.hidden = true;
+    if (footer) footer.hidden = true;
+    if (viewAllBtn && viewAllBtn.querySelector('span')) {
+      viewAllBtn.querySelector('span').textContent = T('View all matching products in catalogue');
+    }
+    closeDropdown();
+  }
+
+  function resetHeroSearch(clearInput) {
+    if (clearInput) {
+      input.value = '';
+    }
+    if (clearBtn) {
+      clearBtn.hidden = true;
+    }
+    clearDropdownState();
+    var catSearch = document.getElementById('prodSearch');
+    if (appliedToCatalog || (catSearch && catSearch.value.trim() !== '')) {
+      appliedToCatalog = false;
+      if (typeof window.__resetCatalog === 'function') {
+        window.__resetCatalog();
+      } else if (catSearch) {
+        catSearch.value = '';
+        catSearch.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+  }
+
   function updateActiveDescendant() {
     var items = list.querySelectorAll('.ue-suggest-item');
     items.forEach(function(item, idx) {
@@ -1735,10 +1793,20 @@ if(location.protocol==='file:'){
   }
 
   function jumpToCatalog(q) {
+    var trimmed = (q || '').trim();
+    if (!trimmed) {
+      resetHeroSearch(false);
+      return;
+    }
     closeDropdown();
+    appliedToCatalog = true;
     var catSearch = document.getElementById('prodSearch');
     if (catSearch) {
-      catSearch.value = q;
+      catSearch.value = trimmed;
+    }
+    if (typeof window.__selectCatalogSet === 'function') {
+      window.__selectCatalogSet('all');
+    } else if (catSearch) {
       catSearch.dispatchEvent(new Event('input', { bubbles: true }));
     }
     var sec = document.getElementById('products');
@@ -1748,15 +1816,20 @@ if(location.protocol==='file:'){
   }
 
   function render(q) {
-    currentQuery = q.trim();
-    if (!currentQuery) {
-      closeDropdown();
-      clearBtn.hidden = true;
+    var trimmed = (q || '').trim();
+    if (!trimmed) {
+      resetHeroSearch(false);
       return;
     }
+    var seq = ++searchSeq;
+    currentQuery = trimmed;
     clearBtn.hidden = false;
 
     var res = search(currentQuery);
+    if (seq !== searchSeq || input.value.trim() !== trimmed) {
+      return;
+    }
+
     currentResults = res.top;
     activeIndex = -1;
 
@@ -1808,21 +1881,33 @@ if(location.protocol==='file:'){
     openDropdown();
   }
 
+  function handleInputChange() {
+    if (!input.value.trim()) {
+      resetHeroSearch(false);
+    } else {
+      render(input.value);
+    }
+  }
+
   // Events
-  input.addEventListener('input', function() {
-    render(input.value);
-  });
+  input.addEventListener('input', handleInputChange);
+  input.addEventListener('search', handleInputChange);
+  input.addEventListener('change', handleInputChange);
+  input.addEventListener('compositionend', handleInputChange);
 
   input.addEventListener('focus', function() {
     if (input.value.trim()) {
       render(input.value);
+    } else {
+      clearBtn.hidden = true;
+      clearDropdownState();
     }
   });
 
-  clearBtn.addEventListener('click', function() {
-    input.value = '';
-    closeDropdown();
-    clearBtn.hidden = true;
+  clearBtn.addEventListener('click', function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    resetHeroSearch(true);
     input.focus();
   });
 
@@ -1832,12 +1917,22 @@ if(location.protocol==='file:'){
       window.location.href = currentResults[activeIndex].href;
     } else if (input.value.trim()) {
       jumpToCatalog(input.value.trim());
+    } else {
+      resetHeroSearch(false);
     }
   });
 
   viewAllBtn.addEventListener('click', function() {
     if (input.value.trim()) {
       jumpToCatalog(input.value.trim());
+    } else {
+      resetHeroSearch(false);
+    }
+  });
+
+  input.addEventListener('keyup', function(e) {
+    if ((e.key === 'Backspace' || e.key === 'Delete') && !input.value.trim()) {
+      resetHeroSearch(false);
     }
   });
 
@@ -1896,12 +1991,31 @@ if(location.protocol==='file:'){
   // Re-render suggestions if language changes while open
   document.querySelectorAll('.lang-switch button').forEach(function(btn) {
     btn.addEventListener('click', function() {
-      if (!panel.hidden && currentQuery) {
+      var seqAtClick = searchSeq;
+      if (!panel.hidden && input.value.trim()) {
         setTimeout(function() {
-          render(currentQuery);
+          if (seqAtClick !== searchSeq || panel.hidden || !input.value.trim()) return;
+          render(input.value);
         }, 60);
       }
     });
+  });
+
+  // Ensure clean initial state & bfcache restore handling
+  if (!input.value.trim()) {
+    clearBtn.hidden = true;
+    clearDropdownState();
+  } else {
+    clearBtn.hidden = false;
+  }
+
+  window.addEventListener('pageshow', function() {
+    if (!input.value.trim()) {
+      resetHeroSearch(false);
+    } else {
+      clearBtn.hidden = false;
+      closeDropdown();
+    }
   });
 })();
 </script>
